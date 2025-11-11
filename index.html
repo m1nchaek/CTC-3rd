@@ -1,467 +1,549 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title> world-building </title>
+    <title>AbstractForms — Live Server</title>
+
+    <!-- Tailwind (dev) -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React 18 UMD -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel (dev) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+      .sidebar::-webkit-scrollbar { width: 6px; }
+      .sidebar::-webkit-scrollbar-track { background: transparent; }
+      .sidebar::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.3); border-radius: 3px; }
+      .sidebar::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,0.5); }
+      .no-select { user-select: none; -webkit-user-select: none; }
+    </style>
   </head>
   <body class="m-0">
     <div id="root"></div>
 
-    <!-- React 18 + ReactDOM via CDN -->
-    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
-    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
-    <!-- Babel to transpile JSX in-browser (dev only) -->
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-
-    <!-- Your component (JSX via Babel) -->
     <script type="text/babel" data-presets="react,env">
-      const { useRef, useState, useEffect } = React;
+      const { useState, useEffect, useRef } = React;
 
-      const InteractiveCube = () => {
+      function AbstractForms() {
+        const [isDrawing, setIsDrawing] = useState(false);
+        const [drawnShapes, setDrawnShapes] = useState([]);
+        const [currentPath, setCurrentPath] = useState([]);
+        const [gridLines, setGridLines] = useState({ vertical: [], horizontal: [] });
+        const [draggingLine, setDraggingLine] = useState(null);
+        const [mode, setMode] = useState('draw'); // draw/grid
+
         const canvasRef = useRef(null);
-        const [rotation, setRotation] = useState({ x: 0.5, y: 0.5 });
-        const [isDragging, setIsDragging] = useState(false);
-        const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-        const [popups, setPopups] = useState([]);
-        const [nextZIndex, setNextZIndex] = useState(1000);
-        const [closingPopups, setClosingPopups] = useState([]);
-        const [vertexPositions, setVertexPositions] = useState([]);
-        const [openingPopups, setOpeningPopups] = useState([]);
+        const sidebarRef = useRef(null);
 
-        const cornerImages = [
-          'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=600',
-          'https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=600',
-          'https://images.unsplash.com/photo-1511593358241-7eea1f3c84e5?w=600',
-          'https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=600',
-          'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=600',
-          'https://images.unsplash.com/photo-1472214103451-9374bd1c798e?w=600',
-          'https://images.unsplash.com/photo-1426604966848-d7adac402bff?w=600',
-          'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=600'
-        ];
-
-        const cubeVertices = [
-          [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
-          [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]
-        ];
-
-        const rotatePoint = (point, rotX, rotY) => {
-          let [x, y, z] = point;
-          let cosY = Math.cos(rotY), sinY = Math.sin(rotY);
-          let newX = x * cosY + z * sinY;
-          let newZ = -x * sinY + z * cosY;
-          x = newX; z = newZ;
-
-          let cosX = Math.cos(rotX), sinX = Math.sin(rotX);
-          let newY = y * cosX - z * sinX;
-          newZ = y * sinX + z * cosX;
-          y = newY; z = newZ;
-
-          return [x, y, z];
-        };
-
-        const project = (point, width, height) => {
-          const scale = 100;
-          const distance = 4;
-          const [x, y, z] = point;
-          const factor = distance / (distance + z);
-          return {
-            x: width / 2 + x * scale * factor,
-            y: height / 2 + y * scale * factor,
-            z
-          };
-        };
-
-        // Make canvas crisp on Retina
+        // 초기 그리드
         useEffect(() => {
-          const canvas = canvasRef.current;
-          if (!canvas) return;
-          const ctx = canvas.getContext('2d');
-          const dpr = window.devicePixelRatio || 1;
-          const cssWidth = 800;
-          const cssHeight = 600;
-          canvas.style.width = cssWidth + 'px';
-          canvas.style.height = cssHeight + 'px';
-          canvas.width = Math.floor(cssWidth * dpr);
-          canvas.height = Math.floor(cssHeight * dpr);
-          ctx.scale(dpr, dpr);
+          const verticals = Array.from({ length: 7 }, (_, i) => (i + 1) * 12.5);
+          const horizontals = Array.from({ length: 7 }, (_, i) => (i + 1) * 12.5);
+          setGridLines({ vertical: verticals, horizontal: horizontals });
         }, []);
 
+        const getCellBoundsNow = (cell) => {
+          const { vertical, horizontal } = gridLines;
+          const xStart = cell.x === 0 ? 0 : vertical[cell.x - 1];
+          const xEnd   = vertical[cell.x] || 100;
+          const yStart = cell.y === 0 ? 0 : horizontal[cell.y - 1];
+          const yEnd   = horizontal[cell.y] || 100;
+          return { xStart, xEnd, yStart, yEnd };
+        };
+
+        const getNextAvailableCell = () => {
+          const cols = gridLines.vertical.length + 1;
+          const rows = gridLines.horizontal.length + 1;
+          for (let col = 0; col < cols; col++) {
+            for (let row = 0; row < rows; row++) {
+              const occupied = drawnShapes.some(s => s.cell.x === col && s.cell.y === row);
+              if (!occupied) return { x: col, y: row };
+            }
+          }
+          return { x: 0, y: 0 };
+        };
+
+        // ===== 마우스 이벤트 (퍼센트 좌표, viewBox 0..100) =====
         useEffect(() => {
-          const canvas = canvasRef.current;
-          if (!canvas) return;
-
-          const ctx = canvas.getContext('2d');
-          const width = 800, height = 600;
-          let animationId, time = 0;
-
-          const draw = () => {
-            time += 0.02;
-            ctx.clearRect(0, 0, width, height);
-
-            const rotatedVertices = cubeVertices.map(v => rotatePoint(v, rotation.x, rotation.y));
-            const projectedVertices = rotatedVertices
-              .map((v, i) => ({ ...project(v, width, height), index: i }))
-              .sort((a, b) => a.z - b.z);
-
-            const rect = canvas.getBoundingClientRect();
-            setVertexPositions(projectedVertices.map(v => ({
-              x: rect.left + v.x,
-              y: rect.top + v.y,
-              index: v.index
-            })));
-
-            ctx.strokeStyle = 'rgba(0,0,0,0.8)';
-            ctx.lineWidth = 2;
-
-            const edges = [
-              [0,1],[1,2],[2,3],[3,0],
-              [4,5],[5,6],[6,7],[7,4],
-              [0,4],[1,5],[2,6],[3,7]
-            ];
-
-            edges.forEach(([i, j]) => {
-              const p1 = project(rotatedVertices[i], width, height);
-              const p2 = project(rotatedVertices[j], width, height);
-              ctx.beginPath();
-              ctx.moveTo(p1.x, p1.y);
-              ctx.lineTo(p2.x, p2.y);
-              ctx.stroke();
-            });
-
-            projectedVertices.forEach(({ x, y, index }) => {
-              const pulse = Math.sin(time * 2 + index * 0.8) * 0.5 + 0.5;
-              const colorValue = Math.floor(pulse * 255);
-              const g = ctx.createRadialGradient(x, y, 0, x, y, 15);
-              g.addColorStop(0, `rgb(${colorValue}, ${colorValue}, ${colorValue})`);
-              g.addColorStop(0.6, `rgb(${colorValue * 0.7}, ${colorValue * 0.7}, ${colorValue * 0.7})`);
-              g.addColorStop(1, `rgba(${colorValue}, ${colorValue}, ${colorValue}, 0)`);
-              ctx.fillStyle = g;
-              ctx.beginPath();
-              ctx.arc(x, y, 15, 0, Math.PI * 2);
-              ctx.fill();
-
-              ctx.fillStyle = `rgb(${colorValue}, ${colorValue}, ${colorValue})`;
-              ctx.beginPath();
-              ctx.arc(x, y, 8, 0, Math.PI * 2);
-              ctx.fill();
-            });
-
-            animationId = requestAnimationFrame(draw);
+          const getNormPos = (e) => {
+            const rect = canvasRef.current?.getBoundingClientRect();
+            if (!rect) return null;
+            const x = ((e.clientX - rect.left) / rect.width) * 100;
+            const y = ((e.clientY - rect.top) / rect.height) * 100;
+            return { x, y };
           };
 
-          draw();
-          return () => cancelAnimationFrame(animationId);
-        }, [rotation]);
+          const inCanvas = (e) => {
+            const rect = canvasRef.current?.getBoundingClientRect();
+            return rect && e.clientX >= rect.left && e.clientX <= rect.right &&
+                          e.clientY >= rect.top  && e.clientY <= rect.bottom;
+          };
 
-        const handleMouseDown = (e) => {
-          const canvas = canvasRef.current;
-          const rect = canvas.getBoundingClientRect();
-          const x = e.clientX - rect.left;
-          const y = e.clientY - rect.top;
+          const onMove = (e) => {
+            const pos = getNormPos(e);
+            if (!pos) return;
 
-          const rotatedVertices = cubeVertices.map(v => rotatePoint(v, rotation.x, rotation.y));
-          const projectedVertices = rotatedVertices.map((v, i) =>
-            ({ ...project(v, 800, 600), index: i, original3D: cubeVertices[i] })
+            if (isDrawing && mode === 'draw') {
+              setCurrentPath(prev => [...prev, pos]); // 실시간 트레일
+            }
+
+            if (draggingLine && mode === 'grid') {
+              if (draggingLine.type === 'vertical') {
+                setGridLines(prev => {
+                  const v = [...prev.vertical];
+                  v[draggingLine.index] = Math.max(5, Math.min(95, pos.x));
+                  return { ...prev, vertical: v };
+                });
+              } else {
+                setGridLines(prev => {
+                  const h = [...prev.horizontal];
+                  h[draggingLine.index] = Math.max(5, Math.min(95, pos.y));
+                  return { ...prev, horizontal: h };
+                });
+              }
+            }
+          };
+
+          const onDown = (e) => {
+            if (!inCanvas(e)) return;
+            const pos = getNormPos(e);
+            if (!pos) return;
+
+            if (mode === 'grid') {
+              const threshold = 2;
+              const vIdx = gridLines.vertical.findIndex(line => Math.abs(line - pos.x) < threshold);
+              const hIdx = gridLines.horizontal.findIndex(line => Math.abs(line - pos.y) < threshold);
+              if (vIdx !== -1) setDraggingLine({ type: 'vertical', index: vIdx });
+              else if (hIdx !== -1) setDraggingLine({ type: 'horizontal', index: hIdx });
+            } else {
+              setIsDrawing(true);
+              setCurrentPath([pos]);
+            }
+          };
+
+          const onUp = () => {
+            if (isDrawing && currentPath.length > 5 && mode === 'draw') {
+              const nextCell = getNextAvailableCell();
+              const bounds   = getCellBoundsNow(nextCell);
+              const shape = finalizePathAsRelative(currentPath, nextCell, bounds);
+              setDrawnShapes(prev => [...prev, shape]);
+
+              requestAnimationFrame(() => {
+                if (sidebarRef.current) sidebarRef.current.scrollTop = sidebarRef.current.scrollHeight;
+              });
+            }
+            setIsDrawing(false);
+            setCurrentPath([]);
+            setDraggingLine(null);
+          };
+
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mousedown', onDown);
+          window.addEventListener('mouseup', onUp);
+          return () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mousedown', onDown);
+            window.removeEventListener('mouseup', onUp);
+          };
+        }, [isDrawing, currentPath, gridLines, draggingLine, mode, drawnShapes]);
+
+        // 현재 path를 셀 상대좌표로 변환해 저장
+        const finalizePathAsRelative = (path, cell, bounds) => {
+          const xs = path.map(p => p.x), ys = path.map(p => p.y);
+          const minX = Math.min(...xs), maxX = Math.max(...xs);
+          const minY = Math.min(...ys), maxY = Math.max(...ys);
+          const pathW = Math.max(0.0001, maxX - minX);
+          const pathH = Math.max(0.0001, maxY - minY);
+
+          const pad = 0.5;
+          const cellW = bounds.xEnd - bounds.xStart;
+          const cellH = bounds.yEnd - bounds.yStart;
+          const scale = Math.min(
+            (cellW - pad * 2) / pathW,
+            (cellH - pad * 2) / pathH
           );
 
-          for (let vertex of projectedVertices) {
-            const distance = Math.hypot(x - vertex.x, y - vertex.y);
-            if (distance < 15) {
-              const [vx, vy, vz] = vertex.original3D;
-              const targetRotY = -Math.atan2(vx, vz);
-              const targetRotX = -Math.atan2(vy, Math.sqrt(vx * vx + vz * vz));
+          const toAbs = path.map(p => ({
+            x: bounds.xStart + pad + (p.x - minX) * scale,
+            y: bounds.yStart + pad + (p.y - minY) * scale
+          }));
+          const simplified = toAbs.length < 3 ? toAbs : toAbs.filter((_, i) => i % 2 === 0);
+          const relPoints = simplified.map(p => ({
+            u: (p.x - bounds.xStart) / (cellW || 1),
+            v: (p.y - bounds.yStart) / (cellH || 1)
+          }));
 
-              const startRotation = { ...rotation };
-              const startTime = Date.now();
-              const duration = 800;
+          return {
+            id: Date.now() + Math.random(),
+            pointsRel: relPoints, // [{u,v}]
+            cell,
+            // ✅ 저장 당시 셀 경계를 스냅샷으로 보관
+            boundsSnapshot: {
+              xStart: bounds.xStart,
+              xEnd:   bounds.xEnd,
+              yStart: bounds.yStart,
+              yEnd:   bounds.yEnd
+            },
+            timestamp: Date.now()
+          };
+        }; // ←← 닫기 보강
 
-              const animate = () => {
-                const elapsed = Date.now() - startTime;
-                const progress = Math.min(elapsed / duration, 1);
-                const ease = 1 - Math.pow(1 - progress, 3);
-                setRotation({
-                  x: startRotation.x + (targetRotX - startRotation.x) * ease,
-                  y: startRotation.y + (targetRotY - startRotation.y) * ease
-                });
-                if (progress < 1) requestAnimationFrame(animate);
-              };
-              animate();
+        const relToAbs = (pointsRel, bounds) =>
+          pointsRel.map(({u,v}) => ({
+            x: bounds.xStart + u * (bounds.xEnd - bounds.xStart),
+            y: bounds.yStart + v * (bounds.yEnd - bounds.yStart),
+          }));
 
-              const newPopup = {
-                id: Date.now(),
-                image: cornerImages[vertex.index],
-                x: e.clientX - 200,
-                y: e.clientY - 150,
-                zIndex: nextZIndex,
-                vertexIndex: vertex.index
-              };
-
-              const vertexScreenPos = vertexPositions.find(v => v.index === vertex.index);
-              if (vertexScreenPos) {
-                setOpeningPopups(prev => [...prev, {
-                  ...newPopup,
-                  startTime: Date.now(),
-                  startX: vertexScreenPos.x - 200,
-                  startY: vertexScreenPos.y - 150
-                }]);
-
-                setTimeout(() => {
-                  setPopups(prev => [...prev, newPopup]);
-                  setOpeningPopups(prev => prev.filter(p => p.id !== newPopup.id));
-                }, 400);
-              }
-
-              setNextZIndex(z => z + 1);
-              return;
+        const pathToSVG = (pts) => {
+          if (pts.length < 2) return '';
+          let d = `M ${pts[0].x} ${pts[0].y}`;
+          for (let i = 1; i < pts.length; i++) {
+            const curr = pts[i], prev = pts[i - 1];
+            if (i % 2 === 0) d += ` L ${curr.x} ${curr.y}`;
+            else {
+              const cp1x = prev.x + (curr.x - prev.x) * 0.6;
+              const cp1y = prev.y;
+              d += ` Q ${cp1x} ${cp1y} ${curr.x} ${curr.y}`;
             }
           }
-
-          setIsDragging(true);
-          setDragStart({ x: e.clientX, y: e.clientY });
+          d += ' Z';
+          return d;
         };
 
-        const handleMouseMove = (e) => {
-          if (!isDragging) return;
-          const dx = e.clientX - dragStart.x;
-          const dy = e.clientY - dragStart.y;
-          setRotation(r => ({ x: r.x + dy * 0.01, y: r.y + dx * 0.01 }));
-          setDragStart({ x: e.clientX, y: e.clientY });
+        const clearCanvas = () => setDrawnShapes([]);
+
+        const renderDashedGridInView = (b) => {
+          const v = gridLines.vertical.filter(x => x > b.xStart && x < b.xEnd);
+          const h = gridLines.horizontal.filter(y => y > b.yStart && y < b.yEnd);
+          return (
+            <>
+              <rect x={b.xStart} y={b.yStart}
+                    width={b.xEnd - b.xStart} height={b.yEnd - b.yStart}
+                    fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth="0.6" strokeDasharray="3 3" />
+              {v.map((pos, i) => (
+                <line key={`pv-${i}`} x1={pos} y1={b.yStart} x2={pos} y2={b.yEnd}
+                      stroke="rgba(0,0,0,0.25)" strokeWidth="0.6" strokeDasharray="3 3" />
+              ))}
+              {h.map((pos, i) => (
+                <line key={`ph-${i}`} x1={b.xStart} y1={pos} x2={b.xEnd} y2={pos}
+                      stroke="rgba(0,0,0,0.25)" strokeWidth="0.6" strokeDasharray="3 3" />
+              ))}
+            </>
+          );
         };
 
-        const handleMouseUp = () => setIsDragging(false);
+        // ===== PUBLISH: 래핑 + PREVIEW 시 간격 극소 & 배경 텍스처 제거 =====
+        const publishAsJpeg = async ({ preview = false } = {}) => {
+          const isPreview = !!preview;
 
-        const closePopup = (id) => {
-          const popup = popups.find(p => p.id === id);
-          if (popup) {
-            const vertexPos = vertexPositions.find(v => v.index === popup.vertexIndex);
-            if (vertexPos) {
-              setClosingPopups(prev => [...prev, {
-                ...popup,
-                startTime: Date.now(),
-                vertexScreenX: vertexPos.x,
-                vertexScreenY: vertexPos.y
-              }]);
-            }
-            setPopups(prev => prev.filter(p => p.id !== id));
+          const perCol = 7;                           // 컬럼당 최대 개수
+          const colW   = 300;                         // 컬럼 폭
+          const itemH  = isPreview ? 140 : 200;       // 슬롯 높이 (PREVIEW는 더 낮게)
+          const inner  = isPreview ? 6   : 10;        // 슬롯 내부 패딩
+          const gapY   = isPreview ? 2   : 10;        // 행 간격(슬롯 사이)
+
+          const columns = Math.max(1, Math.ceil(drawnShapes.length / perCol));
+          const width   = columns * colW;
+          const height  = perCol * itemH - (perCol - 1) * gapY;
+
+          const makeItemSVG = (shape, idx) => {
+            const col = Math.floor(idx / perCol);
+            const row = idx % perCol;
+
+            const b = shape.boundsSnapshot || getCellBoundsNow(shape.cell);
+            const vw = b.xEnd - b.xStart, vh = b.yEnd - b.yStart;
+            const absPts = relToAbs(shape.pointsRel, b);
+            const d = pathToSVG(absPts);
+
+            const scaleX = (colW - inner * 2) / vw;
+            const scaleY = (itemH - inner * 2) / vh;
+            const fit    = Math.min(scaleX, scaleY) * (isPreview ? 0.98 : 0.9);
+
+            const xBase = col * colW + inner;
+            const yBase = row * (itemH - gapY) + inner;
+
+            const inkStr = `
+              <g>
+                <filter id="inner-${idx}" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur in="SourceAlpha" stdDeviation="0.6" result="b"/>
+                  <feOffset dx="0.35" dy="0.5" result="o"/>
+                  <feComposite in="o" in2="SourceAlpha" operator="arithmetic" k2="-1" k3="1" result="inner"/>
+                  <feColorMatrix in="inner" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.55 0" result="shade"/>
+                  <feMerge><feMergeNode in="shade"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
+                <g filter="url(#inner-${idx})">
+                  <path d="${d}" fill="rgba(20,20,20,0.98)"/>
+                  <path d="${d}" fill="none" stroke="rgba(0,0,0,0.9)" stroke-width="0.9"/>
+                </g>
+              </g>
+            `;
+
+            return `
+              <g transform="translate(${xBase}, ${yBase}) scale(${fit}) translate(${-b.xStart}, ${-b.yStart})">
+                ${inkStr}
+              </g>
+            `;
+          };
+
+          const items = drawnShapes.map((s, i) => makeItemSVG(s, i)).join('');
+
+          const svg = `
+            <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+              ${isPreview ? '' : `
+              <defs>
+                <filter id="paper">
+                  <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" result="noise"/>
+                  <feColorMatrix type="saturate" values="0.15"/>
+                  <feBlend in="SourceGraphic" in2="noise" mode="multiply"/>
+                </filter>
+              </defs>`}
+              <rect width="100%" height="100%" fill="white"/>
+              <g ${isPreview ? '' : 'filter="url(#paper)"'}>${items}</g>
+            </svg>
+          `;
+
+          const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+          const url = URL.createObjectURL(svgBlob);
+
+          if (isPreview) {
+            window.open(url, '_blank');
+            return;
           }
-        };
 
-        const bringToFront = (id) => {
-          setPopups(prev => prev.map(p => p.id === id ? { ...p, zIndex: nextZIndex } : p));
-          setNextZIndex(z => z + 1);
-        };
-
-        const handlePopupDrag = (id, e) => {
-          const startX = e.clientX;
-          const startY = e.clientY;
-          const startPopup = popups.find(p => p.id === id);
-          if (!startPopup) return;
-
-          const handleMove = (moveEvent) => {
-            const dx = moveEvent.clientX - startX;
-            const dy = moveEvent.clientY - startY;
-            setPopups(prev => prev.map(p =>
-              p.id === id ? { ...p, x: startPopup.x + dx, y: startPopup.y + dy } : p
-            ));
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0);
+            URL.revokeObjectURL(url);
+            canvas.toBlob((blob) => {
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = `your-language-${Date.now()}.jpg`;
+              a.click();
+              URL.revokeObjectURL(a.href);
+            }, 'image/jpeg', 0.95);
           };
-          const handleUp = () => {
-            document.removeEventListener('mousemove', handleMove);
-            document.removeEventListener('mouseup', handleUp);
+          img.onerror = () => {
+            alert('Export failed. Try again.');
+            URL.revokeObjectURL(url);
           };
-          document.addEventListener('mousemove', handleMove);
-          document.addEventListener('mouseup', handleUp);
+          img.src = url;
         };
-
-        useEffect(() => {
-          if (openingPopups.length === 0 && closingPopups.length === 0) return;
-          const timer = setInterval(() => {
-            const now = Date.now();
-            setOpeningPopups(prev => prev.filter(p => now - p.startTime < 400));
-            setClosingPopups(prev => prev.filter(p => now - p.startTime < 500));
-          }, 16);
-          return () => clearInterval(timer);
-        }, [openingPopups, closingPopups]);
 
         return (
-          <div className="w-full h-screen bg-white flex items-center justify-center overflow-hidden relative">
-            <canvas
-              ref={canvasRef}
-              width={800}
-              height={600}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUp}
-              onMouseLeave={handleMouseUp}
-              className="cursor-grab active:cursor-grabbing"
-            />
-
-            {/* opening popups */}
-            {openingPopups.map(popup => {
-              const elapsed = Date.now() - popup.startTime;
-              const progress = Math.min(elapsed / 400, 1);
-              const easeProgress = progress < 0.5
-                ? 4 * progress * progress * progress
-                : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-
-              const currentX = popup.startX + (popup.x - popup.startX) * easeProgress;
-              const currentY = popup.startY + (popup.y - popup.startY) * easeProgress;
-              const currentScale = 0.1 + 0.9 * easeProgress;
-              const currentOpacity = easeProgress;
-
-              const particles = Array.from({ length: 12 }).map((_, i) => {
-                const angle = (i / 12) * Math.PI * 2;
-                const distance = 80 * easeProgress;
-                const particleX = popup.startX + 200 + Math.cos(angle) * distance;
-                const particleY = popup.startY + 150 + Math.sin(angle) * distance;
-                const particleOpacity = (1 - easeProgress) * 0.6;
-                return (
-                  <div
-                    key={`particle-${i}`}
-                    className="absolute rounded-full bg-black"
-                    style={{
-                      left: `${particleX}px`,
-                      top: `${particleY}px`,
-                      width: '8px',
-                      height: '8px',
-                      opacity: particleOpacity,
-                      transform: 'translate(-50%, -50%)'
-                    }}
-                  />
-                );
-              });
-
-              return (
-                <React.Fragment key={`opening-${popup.id}`}>
-                  {particles}
-                  <div
-                    className="fixed bg-white rounded-lg overflow-hidden border-2 border-black pointer-events-none"
-                    style={{
-                      left: `${currentX}px`,
-                      top: `${currentY}px`,
-                      zIndex: 9999,
-                      width: '400px',
-                      transform: `scale(${currentScale})`,
-                      opacity: currentOpacity,
-                      transformOrigin: 'center',
-                      boxShadow: `0 0 ${30 * easeProgress}px rgba(0, 0, 0, ${0.3 * easeProgress})`
-                    }}
-                  >
-                    <div className="bg-gray-100 border-b border-gray-300 px-4 py-2 flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-700">Image Viewer</span>
-                    </div>
-                    <div className="p-2">
-                      <img src={popup.image} alt="Popup" className="w-full h-auto rounded" draggable="false" />
-                    </div>
-                  </div>
-                </React.Fragment>
-              );
-            })}
-
-            {/* closing popups */}
-            {closingPopups.map(popup => {
-              const elapsed = Date.now() - popup.startTime;
-              const progress = Math.min(elapsed / 500, 1);
-              const easeProgress = 1 - Math.pow(1 - progress, 3);
-
-              const currentX = popup.x + (popup.vertexScreenX - popup.x - 200) * easeProgress;
-              const currentY = popup.y + (popup.vertexScreenY - popup.y - 150) * easeProgress;
-              const currentScale = 1 - easeProgress;
-              const currentOpacity = 1 - progress;
-
-              const particles = Array.from({ length: 12 }).map((_, i) => {
-                const angle = (i / 12) * Math.PI * 2;
-                const startDistance = 80;
-                const distance = startDistance * (1 - easeProgress);
-                const particleX = popup.vertexScreenX + Math.cos(angle) * distance;
-                const particleY = popup.vertexScreenY + Math.sin(angle) * distance;
-                const particleOpacity = easeProgress * 0.6;
-                return (
-                  <div
-                    key={`closing-particle-${i}`}
-                    className="absolute rounded-full bg-black"
-                    style={{
-                      left: `${particleX}px`,
-                      top: `${particleY}px`,
-                      width: '8px',
-                      height: '8px',
-                      opacity: particleOpacity,
-                      transform: 'translate(-50%, -50%)'
-                    }}
-                  />
-                );
-              });
-
-              return (
-                <React.Fragment key={`closing-popup-${popup.id}`}>
-                  {particles}
-                  <div
-                    className="fixed bg-white rounded-lg overflow-hidden border-2 border-black pointer-events-none"
-                    style={{
-                      left: `${currentX}px`,
-                      top: `${currentY}px`,
-                      zIndex: 9999,
-                      width: '400px',
-                      transform: `scale(${currentScale})`,
-                      opacity: currentOpacity,
-                      transformOrigin: 'center',
-                      boxShadow: `0 0 ${30 * (1 - progress)}px rgba(0, 0, 0, ${0.3 * (1 - progress)})`
-                    }}
-                  >
-                    <div className="bg-gray-100 border-b border-gray-300 px-4 py-2 flex items-center justify-between">
-                      <span className="text-sm font-medium text-gray-700">Image Viewer</span>
-                    </div>
-                    <div className="p-2">
-                      <img src={popup.image} alt="Popup" className="w-full h-auto rounded" draggable="false" />
-                    </div>
-                  </div>
-                </React.Fragment>
-              );
-            })}
-
-            {popups.map(popup => (
+          <div className="flex h-screen bg-gray-200 no-select select-none">
+            {/* ===== 왼쪽 사이드바 ===== */}
+            <div
+              ref={sidebarRef}
+              className="sidebar w-1/5 bg-gray-100 border-r-4 border-black relative overflow-y-auto overflow-x-hidden"
+              style={{ scrollbarWidth: 'thin', scrollbarColor: 'rgba(0,0,0,0.3) transparent' }}
+            >
+              {/* 그레인 */}
               <div
-                key={popup.id}
-                className="fixed bg-white rounded-lg overflow-hidden border-2 border-black"
+                className="absolute inset-0 opacity-25 pointer-events-none"
                 style={{
-                  left: `${popup.x}px`,
-                  top: `${popup.y}px`,
-                  zIndex: popup.zIndex,
-                  width: '400px',
-                  boxShadow: '0 10px 40px rgba(0, 0, 0, 0.2)'
+                  backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='3' numOctaves='5' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E")`,
+                  backgroundSize: '150px 150px'
                 }}
-                onMouseDown={() => bringToFront(popup.id)}
-              >
-                <div
-                  className="bg-gray-100 border-b border-gray-300 px-4 py-2 flex items-center justify-between cursor-move"
-                  onMouseDown={(e) => {
-                    e.stopPropagation();
-                    handlePopupDrag(popup.id, e);
-                  }}
-                >
-                  <span className="text-sm font-medium text-gray-700">Image Viewer</span>
-                  {/* inline SVG X (replaces lucide-react's <X />) */}
+              />
+              {/* 헤더 + Publish */}
+              <div className="sticky top-0 bg-gray-100 border-b-2 border-black p-4 z-10 flex items-center justify-between gap-2">
+                <div className="text-xs tracking-widest font-mono opacity-70">YOUR LANGUAGE</div>
+                <div className="flex items-center gap-2">
                   <button
-                    onClick={() => closePopup(popup.id)}
-                    className="hover:bg-gray-200 rounded p-1 transition-colors"
-                    aria-label="Close"
+                    onClick={() => publishAsJpeg({ preview: true })}
+                    className="px-2 py-1 text-[10px] tracking-widest font-mono border border-black bg-white hover:bg-gray-100"
+                    title="미리보기(새 창)"
                   >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" className="text-gray-600">
-                      <path d="M18 6 6 18M6 6l12 12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
+                    PREVIEW
+                  </button>
+                  <button
+                    onClick={() => publishAsJpeg({ preview: false })}
+                    className="px-3 py-1 text-[10px] tracking-widest font-mono border border-black bg-black text-white hover:bg-gray-800"
+                    title="JPG로 저장"
+                  >
+                    PUBLISH
                   </button>
                 </div>
-                <div className="p-2">
-                  <img src={popup.image} alt="Popup" className="w-full h-auto rounded" draggable="false" />
+              </div>
+
+              {/* 썸네일 리스트 */}
+              <div className="relative">
+                {drawnShapes.map((shape, index) => {
+                  const b = shape.boundsSnapshot || getCellBoundsNow(shape.cell); // ✅ 스냅샷 우선
+                  const vw = b.xEnd - b.xStart;
+                  const vh = b.yEnd - b.yStart;
+                  const absPts = relToAbs(shape.pointsRel, b);
+                  const d = pathToSVG(absPts);
+                  const cx = (b.xStart + b.xEnd) / 2;
+                  const cy = (b.yStart + b.yEnd) / 2;
+
+                  return (
+                    <div key={shape.id} className="border-b border-gray-300 bg-white p-8 relative">
+                      <svg
+                        width="100%"
+                        height="280"
+                        viewBox={`${b.xStart} ${b.yStart} ${vw} ${vh}`}
+                        preserveAspectRatio="xMidYMid meet"
+                        className="mx-auto"
+                      >
+                        <defs>
+                          <filter id={`inkShadow-${shape.id}`} x="-20%" y="-20%" width="140%" height="140%">
+                            <feGaussianBlur in="SourceAlpha" stdDeviation="0.6" result="b"/>
+                            <feOffset dx="0.35" dy="0.5" result="o"/>
+                            <feComposite in="o" in2="SourceAlpha" operator="arithmetic" k2="-1" k3="1" result="inner"/>
+                            <feColorMatrix in="inner" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.55 0" result="shade"/>
+                            <feMerge><feMergeNode in="shade"/><feMergeNode in="SourceGraphic"/></feMerge>
+                          </filter>
+                          <filter id={`brush-${shape.id}`}>
+                            <feTurbulence type="fractalNoise" baseFrequency="0.6" numOctaves="2" result="t"/>
+                            <feDisplacementMap in="SourceGraphic" in2="t" scale="0.6"/>
+                          </filter>
+                        </defs>
+
+                        {renderDashedGridInView(b)}
+
+                        {/* 중앙 기준 0.6 축소 + 붓 텍스쳐 + 내부 그림자 */}
+                        <g transform={`translate(${cx} ${cy}) scale(0.6) translate(${-cx} ${-cy})`} filter={`url(#inkShadow-${shape.id}) url(#brush-${shape.id})`}>
+                          <path d={d} fill="rgba(20,20,20,0.98)"/>
+                          <path d={d} fill="none" stroke="rgba(0,0,0,0.9)" strokeWidth="0.9"/>
+                        </g>
+                      </svg>
+
+                      <div className="text-xs font-mono text-gray-400 mt-3 text-center opacity-50">
+                        {index + 1}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {drawnShapes.length === 0 && (
+                  <div className="p-8 text-center text-gray-400 text-sm font-mono">
+                    Start writing...
+                  </div>
+                )}
+              </div>
+
+              {/* 장식 라인 */}
+              <div className="absolute top-0 left-1/4 w-px h-full bg-black opacity-10 pointer-events-none"></div>
+              <div className="absolute top-0 right-1/4 w-px h-full bg-black opacity-10 pointer-events-none"></div>
+            </div>
+
+            {/* ===== 메인 캔버스 ===== */}
+            <div className="flex-1 relative overflow-hidden">
+              {/* 그레인 (앱 배경은 그대로 유지) */}
+              <div
+                className="absolute inset-0 opacity-20 pointer-events-none"
+                style={{
+                  backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='2.5' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E")`,
+                  backgroundSize: '200px 200px'
+                }}
+              ></div>
+
+              {/* 그리드 레이어 */}
+              <svg
+                ref={canvasRef}
+                className="absolute inset-0 w-full h-full"
+                style={{ cursor: mode === 'grid' ? 'grab' : 'crosshair' }}
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                {gridLines.vertical.map((pos, i) => (
+                  <g key={`v-${i}`}>
+                    <line x1={pos} y1="0" x2={pos} y2="100" stroke="black" strokeWidth="0.8" opacity="0.25" />
+                    {mode === 'grid' && (
+                      <line x1={pos} y1="0" x2={pos} y2="100" stroke="transparent" strokeWidth="4" style={{ cursor: 'ew-resize' }} />
+                    )}
+                  </g>
+                ))}
+                {gridLines.horizontal.map((pos, i) => (
+                  <g key={`h-${i}`}>
+                    <line x1="0" y1={pos} x2="100" y2={pos} stroke="black" strokeWidth="0.8" opacity="0.25" />
+                    {mode === 'grid' && (
+                      <line x1="0" y1={pos} x2="100" y2={pos} stroke="transparent" strokeWidth="4" style={{ cursor: 'ns-resize' }} />
+                    )}
+                  </g>
+                ))}
+              </svg>
+
+              {/* 드로잉 트레일 레이어 */}
+              <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
+                {isDrawing && currentPath.length > 1 && mode === 'draw' && (
+                  <>
+                    <path
+                      d={`M ${currentPath.map(p => `${p.x} ${p.y}`).join(' L ')}`}
+                      fill="none"
+                      stroke="rgba(0,0,0,0.7)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d={`M ${currentPath.map(p => `${p.x} ${p.y}`).join(' L ')}`}
+                      fill="none"
+                      stroke="rgba(0,0,0,0.95)"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </>
+                )}
+              </svg>
+
+              {/* 안내 */}
+              <div className="absolute top-8 left-1/2 -translate-x-1/2 text-center pointer-events-none">
+                <div className="text-black text-lg tracking-widest opacity-60 font-mono mb-2">
+                  WRITE YOUR OWN LANGUAGE
+                </div>
+                <div className="text-black text-xs tracking-wider opacity-40 font-mono">
+                  MODE: {mode === 'draw' ? 'WRITE' : 'GRID EDITING'}
                 </div>
               </div>
-            ))}
+
+              {/* 컨트롤 */}
+              <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex gap-4">
+                <button
+                  onClick={() => setMode(mode === 'draw' ? 'grid' : 'draw')}
+                  className={`px-6 py-2 text-xs tracking-widest font-mono transition-colors ${
+                    mode === 'draw'
+                      ? 'bg-black text-white hover:bg-gray-800'
+                      : 'bg-white text-black border-2 border-black hover:bg-gray-100'
+                  }`}
+                >
+                  {mode === 'draw' ? 'GRID MODE' : 'WRITE MODE'}
+                </button>
+                <button
+                  onClick={clearCanvas}
+                  className="px-6 py-2 bg-black text-white text-xs tracking-widest font-mono hover:bg-gray-800 transition-colors"
+                >
+                  CLEAR
+                </button>
+              </div>
+
+              {/* 코너 마커 */}
+              <div className="absolute top-4 left-4 w-8 h-8 border-l-2 border-t-2 border-black opacity-30 pointer-events-none"></div>
+              <div className="absolute top-4 right-4 w-8 h-8 border-r-2 border-t-2 border-black opacity-30 pointer-events-none"></div>
+              <div className="absolute bottom-4 left-4 w-8 h-8 border-l-2 border-b-2 border-black opacity-30 pointer-events-none"></div>
+              <div className="absolute bottom-4 right-4 w-8 h-8 border-r-2 border-b-2 border-black opacity-30 pointer-events-none"></div>
+            </div>
           </div>
         );
-      };
+      }
 
-      ReactDOM.createRoot(document.getElementById('root')).render(<InteractiveCube />);
+      function App() {
+        return <AbstractForms />;
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<App />);
     </script>
   </body>
 </html>
